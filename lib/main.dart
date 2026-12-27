@@ -53,7 +53,7 @@ class ModeSelectorScreen extends StatelessWidget {
               Text('Выберите проект для управления', style: TextStyle(fontSize: 15, color: Colors.grey.shade400)),
               const SizedBox(height: 32),
               _ProjectCard(
-                title: 'Просто лампа',
+                title: 'Лампа без Маши',
                 subtitle: 'Эффекты WLED, яркость, быстрый цвет и голосовые команды',
                 badge: 'Готово • WLED',
                 accentColor: Colors.amber,
@@ -147,3 +147,4 @@ class _ProjectCard extends StatelessWidget {
     );
   }
 }
+

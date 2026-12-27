@@ -71,3 +71,4 @@ class VoiceParser {
     return VoiceCommandResult(feedback: 'Не понял команду: «$spokenText»');
   }
 }
+

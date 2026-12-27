@@ -241,7 +241,7 @@ class _LampControlScreenState extends State<LampControlScreen> {
               ),
             ),
             const SizedBox(width: 10),
-            const Text('Просто лампа'),
+            const Text('Лампа без Маши'),
           ],
         ),
         actions: [
@@ -423,3 +423,4 @@ class _LampControlScreenState extends State<LampControlScreen> {
     );
   }
 }
+
