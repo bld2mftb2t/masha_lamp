@@ -37,29 +37,34 @@ class WledState {
 }
 
 class WledService {
-  String lampHost;
+  static const String cloudDomain = 'https://mashalamp.ru';
+  String lampCode;
   Timer? _throttleTimer;
   Map<String, dynamic>? _pendingPayload;
 
-  WledService({required this.lampHost});
+  WledService({required this.lampCode});
 
-  Uri get _stateUri => Uri.parse('http://$lampHost/json/state');
-  Uri get _presetsUri => Uri.parse('http://$lampHost/presets.json');
-
-  Future<bool> checkConnection() async {
-    if (await _ping(lampHost)) return true;
-    if (lampHost != 'wled.local' && await _ping('wled.local')) {
-      lampHost = 'wled.local';
-      return true;
+  String get _baseUrl {
+    final clean = lampCode.trim().replaceAll(RegExp(r'/$'), '');
+    if (clean.startsWith('http://') || clean.startsWith('https://')) {
+      return clean;
     }
-    return false;
+    // Если введён локальный IP или .local — работаем напрямую по локальной сети
+    if (RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(clean) || clean.endsWith('.local')) {
+      return 'http://$clean';
+    }
+    // Иначе считаем это коротким кодом лампы (lamp1, lamp2...) на нашем сервере
+    return '$cloudDomain/api/$clean';
   }
 
-  Future<bool> _ping(String host) async {
+  Uri get _stateUri => Uri.parse('$_baseUrl/json/state');
+  Uri get _presetsUri => Uri.parse('$_baseUrl/presets.json');
+
+  Future<bool> checkConnection() async {
     try {
       final res = await http
-          .get(Uri.parse('http://$host/json/info'))
-          .timeout(const Duration(seconds: 2));
+          .get(Uri.parse('$_baseUrl/json/info'))
+          .timeout(const Duration(seconds: 3));
       return res.statusCode == 200;
     } catch (_) {
       return false;
@@ -109,7 +114,7 @@ class WledService {
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode(payload),
           )
-          .timeout(const Duration(seconds: 2));
+          .timeout(const Duration(seconds: 3));
     } catch (_) {}
   }
 
@@ -117,14 +122,14 @@ class WledService {
     await sendImmediate({
       'on': true,
       'ps': -1,
-      'seg': [
+      'seg': List.of(<Map<String, dynamic>>[
         {
           'fx': 0,
-          'col': [
-            [r, g, b]
-          ]
+          'col': List.of(<List<int>>[
+            List.of(<int>[r, g, b])
+          ]),
         }
-      ]
+      ]),
     });
   }
 

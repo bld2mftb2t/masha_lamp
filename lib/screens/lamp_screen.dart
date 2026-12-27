@@ -12,7 +12,7 @@ class LampControlScreen extends StatefulWidget {
 }
 
 class _LampControlScreenState extends State<LampControlScreen> {
-  static const _prefIpKey = 'wled_lamp_ip';
+  static const _prefCodeKey = 'wled_lamp_code';
 
   late WledService _wledService;
   WledState _state = const WledState();
@@ -24,19 +24,19 @@ class _LampControlScreenState extends State<LampControlScreen> {
   String _lastWords = '';
 
   final List<Map<String, dynamic>> _quickColors = [
-    {'name': 'Тёплый', 'color': const Color(0xFFFFD8A8), 'rgb': [255, 216, 168]},
-    {'name': 'Красный', 'color': Colors.redAccent, 'rgb': [255, 30, 30]},
-    {'name': 'Оранжевый', 'color': Colors.deepOrangeAccent, 'rgb': [255, 90, 0]},
-    {'name': 'Зелёный', 'color': Colors.greenAccent, 'rgb': [30, 255, 70]},
-    {'name': 'Голубой', 'color': Colors.cyanAccent, 'rgb': [0, 220, 255]},
-    {'name': 'Синий', 'color': Colors.blueAccent, 'rgb': [30, 90, 255]},
-    {'name': 'Фиолетовый', 'color': Colors.purpleAccent, 'rgb': [180, 40, 255]},
+    {'name': 'Тёплый', 'color': const Color(0xFFFFD8A8), 'rgb': List.of(<int>[255, 216, 168])},
+    {'name': 'Красный', 'color': Colors.redAccent, 'rgb': List.of(<int>[255, 30, 30])},
+    {'name': 'Оранжевый', 'color': Colors.deepOrangeAccent, 'rgb': List.of(<int>[255, 90, 0])},
+    {'name': 'Зелёный', 'color': Colors.greenAccent, 'rgb': List.of(<int>[30, 255, 70])},
+    {'name': 'Голубой', 'color': Colors.cyanAccent, 'rgb': List.of(<int>[0, 220, 255])},
+    {'name': 'Синий', 'color': Colors.blueAccent, 'rgb': List.of(<int>[30, 90, 255])},
+    {'name': 'Фиолетовый', 'color': Colors.purpleAccent, 'rgb': List.of(<int>[180, 40, 255])},
   ];
 
   @override
   void initState() {
     super.initState();
-    _wledService = WledService(lampHost: '192.168.1.169');
+    _wledService = WledService(lampCode: 'lamp1');
     _initAndSync();
   }
 
@@ -48,9 +48,21 @@ class _LampControlScreenState extends State<LampControlScreen> {
 
   Future<void> _initAndSync() async {
     final prefs = await SharedPreferences.getInstance();
-    final savedIp = prefs.getString(_prefIpKey);
-    if (savedIp != null && savedIp.isNotEmpty) {
-      _wledService.lampHost = savedIp;
+    // 1. Проверяем, не открыта ли страница по персональному QR-коду (?lamp=lamp2)
+    final urlLamp = Uri.base.queryParameters['lamp']?.trim();
+    if (urlLamp != null && urlLamp.isNotEmpty) {
+      _wledService.lampCode = urlLamp;
+      await prefs.setString(_prefCodeKey, urlLamp);
+    } else {
+      final savedCode = prefs.getString(_prefCodeKey);
+      if (savedCode != null && savedCode.isNotEmpty) {
+        // Если сохранён старый полный URL — вытащим из него код лампы
+        if (savedCode.contains('/api/')) {
+          _wledService.lampCode = savedCode.split('/api/').last.replaceAll('/', '');
+        } else {
+          _wledService.lampCode = savedCode;
+        }
+      }
     }
     await _syncWithLamp();
   }
@@ -67,9 +79,6 @@ class _LampControlScreenState extends State<LampControlScreen> {
       });
       return;
     }
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefIpKey, _wledService.lampHost);
 
     final presets = await _wledService.fetchPresets();
     final newState = await _wledService.fetchState(presets);
@@ -178,16 +187,17 @@ class _LampControlScreenState extends State<LampControlScreen> {
     );
   }
 
-  void _showIpDialog() {
-    final controller = TextEditingController(text: _wledService.lampHost);
+  void _showCodeDialog() {
+    final controller = TextEditingController(text: _wledService.lampCode);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Адрес лампы WLED'),
+        title: const Text('Код лампы'),
         content: TextField(
           controller: controller,
           decoration: const InputDecoration(
-            hintText: '192.168.1.169 или wled.local',
+            labelText: 'Например: lamp1, lamp2 или локальный IP',
+            hintText: 'lamp1',
           ),
         ),
         actions: [
@@ -197,11 +207,11 @@ class _LampControlScreenState extends State<LampControlScreen> {
           ),
           FilledButton(
             onPressed: () async {
-              final newHost = controller.text.trim();
-              if (newHost.isNotEmpty) {
+              final newCode = controller.text.trim();
+              if (newCode.isNotEmpty) {
                 final prefs = await SharedPreferences.getInstance();
-                await prefs.setString(_prefIpKey, newHost);
-                _wledService.lampHost = newHost;
+                await prefs.setString(_prefCodeKey, newCode);
+                _wledService.lampCode = newCode;
                 if (ctx.mounted) Navigator.pop(ctx);
                 _syncWithLamp();
               }
@@ -235,173 +245,171 @@ class _LampControlScreenState extends State<LampControlScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _syncWithLamp,
-          ),
-          IconButton(
-            icon: const Icon(Icons.settings),
-            onPressed: _showIpDialog,
-          ),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _syncWithLamp),
+          IconButton(icon: const Icon(Icons.settings), onPressed: _showCodeDialog),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _syncWithLamp,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E222A),
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _state.isOn ? 'Включена' : 'Выключена',
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _isConnected ? _wledService.lampHost : 'Нет связи с лампой',
-                            style: TextStyle(color: Colors.grey.shade400, fontSize: 13),
-                          ),
-                        ],
-                      ),
-                      GestureDetector(
-                        onTap: _togglePower,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          width: 64,
-                          height: 64,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: _state.isOn ? Colors.amber : const Color(0xFF2B303B),
-                          ),
-                          child: Icon(
-                            Icons.power_settings_new,
-                            size: 32,
-                            color: _state.isOn ? Colors.black : Colors.white70,
-                          ),
-                        ),
-                      ),
-                    ],
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: RefreshIndicator(
+            onRefresh: _syncWithLamp,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E222A),
+                    borderRadius: BorderRadius.circular(24),
                   ),
-                  const SizedBox(height: 24),
-                  Row(
+                  child: Column(
                     children: [
-                      const Icon(Icons.brightness_low, color: Colors.white70),
-                      Expanded(
-                        child: Slider(
-                          value: _state.brightness.toDouble().clamp(1, 255),
-                          min: 1,
-                          max: 255,
-                          activeColor: Colors.amber,
-                          onChanged: _onBrightnessChanged,
-                        ),
-                      ),
-                      SizedBox(
-                        width: 44,
-                        child: Text('$briPercent%', textAlign: TextAlign.end),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            const Text('Быстрый цвет', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 48,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _quickColors.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (context, index) {
-                  final item = _quickColors[index];
-                  return GestureDetector(
-                    onTap: () => _selectSolidColor(item['rgb'] as List<int>),
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: item['color'] as Color,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white24, width: 2),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 24),
-            const Text('Мои эффекты (Пресеты)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 12),
-            if (_isLoading)
-              const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()))
-            else if (_state.presets.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(color: const Color(0xFF1E222A), borderRadius: BorderRadius.circular(16)),
-                child: const Text('Пресеты не найдены. Проверьте IP или сохраните их в WLED.', style: TextStyle(color: Colors.white70)),
-              )
-            else
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  childAspectRatio: 2.3,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 12,
-                ),
-                itemCount: _state.presets.length,
-                itemBuilder: (context, index) {
-                  final preset = _state.presets[index];
-                  final isSelected = _state.isOn && _state.currentPresetId == preset.id;
-                  return InkWell(
-                    onTap: () => _selectPreset(preset),
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: isSelected ? Colors.amber.withValues(alpha: 0.2) : const Color(0xFF1E222A),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: isSelected ? Colors.amber : Colors.white10, width: 1.5),
-                      ),
-                      child: Row(
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Icon(Icons.auto_awesome, size: 20, color: isSelected ? Colors.amber : Colors.white54),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              preset.name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                color: isSelected ? Colors.amber : Colors.white,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _state.isOn ? 'Включена' : 'Выключена',
+                                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _isConnected
+                                    ? 'Лампа: ${_wledService.lampCode}'
+                                    : 'Нет связи (${_wledService.lampCode})',
+                                style: TextStyle(color: Colors.grey.shade400, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                          GestureDetector(
+                            onTap: _togglePower,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              width: 64,
+                              height: 64,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: _state.isOn ? Colors.amber : const Color(0xFF2B303B),
+                              ),
+                              child: Icon(
+                                Icons.power_settings_new,
+                                size: 32,
+                                color: _state.isOn ? Colors.black : Colors.white70,
                               ),
                             ),
                           ),
                         ],
                       ),
+                      const SizedBox(height: 24),
+                      Row(
+                        children: [
+                          const Icon(Icons.brightness_low, color: Colors.white70),
+                          Expanded(
+                            child: Slider(
+                              value: _state.brightness.toDouble().clamp(1, 255),
+                              min: 1,
+                              max: 255,
+                              activeColor: Colors.amber,
+                              onChanged: _onBrightnessChanged,
+                            ),
+                          ),
+                          SizedBox(
+                            width: 44,
+                            child: Text('$briPercent%', textAlign: TextAlign.end),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+                const Text('Быстрый цвет', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 48,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _quickColors.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      final item = _quickColors[index];
+                      return GestureDetector(
+                        onTap: () => _selectSolidColor(item['rgb'] as List<int>),
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: item['color'] as Color,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white24, width: 2),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 24),
+                const Text('Мои эффекты (Пресеты)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                if (_isLoading)
+                  const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()))
+                else if (_state.presets.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(color: const Color(0xFF1E222A), borderRadius: BorderRadius.circular(16)),
+                    child: const Text('Пресеты не найдены.', style: TextStyle(color: Colors.white70)),
+                  )
+                else
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 220,
+                      mainAxisExtent: 64,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
                     ),
-                  );
-                },
-              ),
-          ],
+                    itemCount: _state.presets.length,
+                    itemBuilder: (context, index) {
+                      final preset = _state.presets[index];
+                      final isSelected = _state.isOn && _state.currentPresetId == preset.id;
+                      return InkWell(
+                        onTap: () => _selectPreset(preset),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: isSelected ? Colors.amber.withValues(alpha: 0.2) : const Color(0xFF1E222A),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: isSelected ? Colors.amber : Colors.white10, width: 1.5),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.auto_awesome, size: 20, color: isSelected ? Colors.amber : Colors.white54),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  preset.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                    color: isSelected ? Colors.amber : Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
